@@ -1,0 +1,2 @@
+block return out quick inet proto { tcp udp } from any to ! 127.0.0.0/8 user __UID__
+block return out quick inet6 proto { tcp udp } from any to ! ::1 user __UID__

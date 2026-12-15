@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+[ "$3" = / ] || exit 1
+[ "$(/usr/bin/id -u __ACCOUNT__)" = __UID__ ] || exit 1
+[ ! -e /Library/StudyGate ] && [ ! -L /Library/StudyGate ] || exit 1
+[ ! -e /Applications/StudyGate.app ] || exit 1

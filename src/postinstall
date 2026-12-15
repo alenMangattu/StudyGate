@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+/bin/launchctl bootstrap system /Library/LaunchDaemons/local.studygate.proxy.plist
+/bin/launchctl bootstrap system /Library/LaunchDaemons/local.studygate.firewall.plist
+exit 0

@@ -1,0 +1,37 @@
+#!/bin/sh
+set -eu
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+cd /Library/StudyGate
+[ "$(id -u)" = 0 ] || exit 1
+anchor=com.apple/000.StudyGate
+case "${1:-}" in
+off)
+ rm -f enabled
+ pfctl -a "$anchor" -F rules
+ if [ -f /var/run/studygate.token ]; then
+  token=$(cat /var/run/studygate.token)
+  pfctl -X "$token" || true
+  rm -f /var/run/studygate.token
+ fi
+ rm -f /var/run/studygate.active
+ ./gate grant Reset
+ exit 0;;
+boot) [ -f enabled ] || exit 0;;
+on) ;;
+*) exit 2;;
+esac
+[ "$(id -u __ACCOUNT__)" = __UID__ ] || exit 1
+pfctl -sr | grep -F 'anchor "com.apple/*"' >/dev/null || { echo "Default macOS firewall anchor missing"; exit 1; }
+pfctl -n -a "$anchor" -f rules
+if [ "$1" = on ]; then
+ launchctl print system/local.studygate.proxy | grep -q 'state = running' || { echo 'Start the proxy first'; exit 1; }
+ [ -x '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser' ] || exit 1
+fi
+if [ ! -s /var/run/studygate.token ]; then
+ result=$(pfctl -E 2>&1)
+ token=$(printf '%s\n' "$result" | awk '/Token/ {print $NF}')
+ case "$token" in ''|*[!0-9]*) echo "Unable to identify PF token"; exit 1;; esac
+ printf '%s\n' "$token" > /var/run/studygate.token
+fi
+pfctl -a "$anchor" -f rules
+touch enabled /var/run/studygate.active
