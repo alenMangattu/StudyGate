@@ -3,35 +3,90 @@ set -eu
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 cd /Library/StudyGate
 [ "$(id -u)" = 0 ] || exit 1
+umask 022
 anchor=com.apple/000.StudyGate
+active=/var/run/studygate.active
+token=/var/run/studygate.token
+restore_network(){
+ if [ -f "$token" ] || [ -f "$active" ];then
+  pfctl -a "$anchor" -F rules || return 1
+  if [ -s "$token" ]; then pfctl -X "$(cat "$token")" || true;fi
+  rm -f "$token" "$active"
+ fi
+ if [ -f previous-proxies.plist ];then ./proxyctl restore;fi
+}
 case "${1:-}" in
 off)
- rm -f enabled
- pfctl -a "$anchor" -F rules
- if [ -f /var/run/studygate.token ]; then
-  token=$(cat /var/run/studygate.token)
-  pfctl -X "$token" || true
-  rm -f /var/run/studygate.token
- fi
- rm -f /var/run/studygate.active
+ rm -f enabled trial startup-error resume
+ unlink requests/start 2>/dev/null || true
+ restore_network
  ./gate grant Reset
- exit 0;;
-boot) [ -f enabled ] || exit 0;;
-on) ;;
+ exit;;
+tick) ;;
 *) exit 2;;
 esac
-[ "$(id -u __ACCOUNT__)" = __UID__ ] || exit 1
-pfctl -sr | grep -F 'anchor "com.apple/*"' >/dev/null || { echo "Default macOS firewall anchor missing"; exit 1; }
-pfctl -n -a "$anchor" -f rules
-if [ "$1" = on ]; then
- launchctl print system/local.studygate.proxy | grep -q 'state = running' || { echo 'Start the proxy first'; exit 1; }
- [ -x '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser' ] || exit 1
+# Only a fixed start signal is accepted. No data from the request is executed or read.
+if [ -f requests/start ] && [ ! -L requests/start ];then
+ unlink requests/start || exit 1
+ if [ ! -f enabled ] && [ "$(stat -f %u /dev/console)" = __UID__ ];then
+  rm -f startup-error resume
+  touch enabled
+ fi
 fi
-if [ ! -s /var/run/studygate.token ]; then
+if [ ! -f enabled ] || [ "$(id -u __ACCOUNT__ 2>/dev/null || true)" != __UID__ ]; then
+ restore_network
+ exit 0
+fi
+if [ "$(stat -f %u /dev/console)" != __UID__ ];then
+ if [ -f previous-proxies.plist ];then ./proxyctl restore;fi
+ exit 0
+fi
+initial=no
+if [ ! -f "$active" ];then initial=yes;fi
+failed(){
+ trap - EXIT
+ if [ "$initial" = yes ];then
+  # Preserve an established session while network services come up after reboot.
+  if [ ! -f resume ]; then rm -f enabled; fi
+  echo 'Could not start safely. Check network connectivity, the local proxy and firewall settings.' > startup-error
+  restore_network
+ fi
+ exit 1
+}
+trap failed EXIT
+launchctl print system/local.studygate.proxy | grep -q 'state = running'
+if [ "$initial" = yes ];then
+ pfctl -sr | grep -F 'anchor "com.apple/*"' >/dev/null
+ pfctl -n -a "$anchor" -f rules
+ ./proxyctl check
+ # Verify a real TLS handshake through the study proxy before restricting direct access.
+ curl -q --noproxy '' --proxy http://127.0.0.1:18742 --max-time 8 -sS -o /dev/null https://www.polimi.it/
+fi
+./proxyctl apply
+if [ "$initial" = yes ];then
+ for attempt in 1 2 3 4 5; do
+  config=$(scutil --proxy)
+  if echo "$config" | grep -q 'HTTPSProxy : 127.0.0.1' && echo "$config" | grep -q 'HTTPSPort : 18742' && echo "$config" | grep -q 'HTTPSEnable : 1';then break;fi
+  if [ "$attempt" = 5 ];then exit 1;fi
+  sleep 1
+ done
+fi
+[ -f enabled ] || { restore_network; trap - EXIT; exit 0; }
+if [ ! -s "$token" ] || ! pfctl -s info 2>/dev/null | grep -q 'Status: Enabled';then
  result=$(pfctl -E 2>&1)
- token=$(printf '%s\n' "$result" | awk '/Token/ {print $NF}')
- case "$token" in ''|*[!0-9]*) echo "Unable to identify PF token"; exit 1;; esac
- printf '%s\n' "$token" > /var/run/studygate.token
+ ref=$(printf '%s\n' "$result" | awk '/Token/ {print $NF}')
+ case "$ref" in ''|*[!0-9]*) exit 1;;esac
+ printf '%s\n' "$ref" > "$token"
 fi
-pfctl -a "$anchor" -f rules
-touch enabled /var/run/studygate.active
+if [ "$initial" = yes ] || [ "$(pfctl -a "$anchor" -sr 2>/dev/null | grep -c '^block' || true)" -lt 4 ];then
+ pfctl -a "$anchor" -f rules
+fi
+if [ ! -f enabled ]; then
+ restore_network
+ trap - EXIT
+ exit 0
+fi
+[ -f resume ] || touch resume
+if [ -f startup-error ];then rm -f startup-error;fi
+touch "$active"
+trap - EXIT

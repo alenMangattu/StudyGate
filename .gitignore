@@ -3,3 +3,10 @@
 *.app/
 src/studygate
 grants.json
+
+*.dmg
+*.p12
+*.pem
+*.p8
+.env*
+*.keychain*

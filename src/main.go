@@ -12,16 +12,12 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
 
 var state = "/Library/StudyGate/grants.json"
-
-var groups = map[string]string{
-	"Math":     "polimi.it polimi365-my.sharepoint.com login.microsoftonline.com msftauth.net msftauthimages.net duo.com www.google.com accounts.google.com scholar.google.com drive.google.com docs.google.com fonts.googleapis.com fonts.gstatic.com www.gstatic.com ssl.gstatic.com accounts.gstatic.com lh3.googleusercontent.com chatgpt.com openai.com oaistatic.com oaiusercontent.com challenges.cloudflare.com gemini.google.com generativelanguage.googleapis.com claude.ai anthropic.com wolframalpha.com desmos.com geogebra.org overleaf.com arxiv.org en.wikipedia.org it.wikipedia.org upload.wikimedia.org",
-	"CS":       "stackoverflow.com stackexchange.com sstatic.net github.com githubassets.com githubusercontent.com docs.python.org developer.mozilla.org cppreference.com docs.oracle.com go.dev doc.rust-lang.org",
-	"Practice": "codeforces.com codeforces.org leetcode.com atcoder.jp"}
 
 type Grants map[string]int64
 
@@ -41,20 +37,24 @@ func allowed(h string, g Grants, now int64) (bool, int64) {
 	if !valid(h) {
 		return false, 0
 	}
-	for name, list := range groups {
-		for _, d := range strings.Fields(list) {
-			if h == d || strings.HasSuffix(h, "."+d) {
-				if name == "Math" {
-					return true, 0
-				}
-				end := max(g[name], g[h])
-				return end > now, end
-			}
-		}
+	s, err := loadSites()
+	if err != nil {
+		return false, 0
 	}
-	return g[h] > now, g[h]
+	group := s.match(h)
+	if group == "Math" {
+		return true, 0
+	}
+	end := max(g[group], g[h])
+	return end > now, end
 }
-func change(key string) error {
+func deadline(now int64, minutes int) (int64, error) {
+	if minutes < 1 || minutes > 1440 {
+		return 0, errors.New("choose 1 to 1440 minutes")
+	}
+	return now + int64(minutes)*60, nil
+}
+func change(key string, minutes int) error {
 	if os.Geteuid() != 0 {
 		return errors.New("administrator required")
 	}
@@ -69,24 +69,13 @@ func change(key string) error {
 		if key != "CS" && key != "Practice" && !valid(key) {
 			return errors.New("invalid domain")
 		}
-		g[key] = now + 7200
+		end, err := deadline(now, minutes)
+		if err != nil {
+			return err
+		}
+		g[key] = end
 	}
-	b, _ := json.Marshal(g)
-	tmp, err := os.CreateTemp("/Library/StudyGate", "grant")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err = tmp.Write(b); err != nil {
-		return err
-	}
-	if err = tmp.Chmod(0644); err != nil {
-		return err
-	}
-	if err = tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), state)
+	return saveJSON(state, g)
 }
 
 type peek struct {
@@ -149,6 +138,8 @@ func serve(w http.ResponseWriter, r *http.Request) {
 		if time.Now().After(end) {
 			return
 		}
+	}
+	{
 		done := make(chan struct{})
 		defer close(done)
 		go func() {
@@ -177,8 +168,20 @@ func serve(w http.ResponseWriter, r *http.Request) {
 	io.Copy(c, up)
 }
 func main() {
-	if len(os.Args) == 3 && os.Args[1] == "grant" {
-		if err := change(os.Args[2]); err != nil {
+	if len(os.Args) == 5 && os.Args[1] == "website" {
+		if err := saveSite(os.Args[2], os.Args[3], os.Args[4]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+
+	if (len(os.Args) == 3 || len(os.Args) == 4) && os.Args[1] == "grant" {
+		minutes := 15
+		if len(os.Args) == 4 {
+			minutes, _ = strconv.Atoi(os.Args[3])
+		}
+		if err := change(os.Args[2], minutes); err != nil {
 			panic(err)
 		}
 		return

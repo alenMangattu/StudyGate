@@ -2,5 +2,10 @@
 set -eu
 [ "$3" = / ] || exit 1
 [ "$(/usr/bin/id -u __ACCOUNT__)" = __UID__ ] || exit 1
-[ ! -e /Library/StudyGate ] && [ ! -L /Library/StudyGate ] || exit 1
-[ ! -e /Applications/StudyGate.app ] || exit 1
+if [ -e /Library/StudyGate/enabled ] || [ -e /Library/StudyGate/previous-proxies.plist ];then
+ [ -x /Library/StudyGate/proxyctl ] && [ -d /Library/StudyGate/requests ] || exit 1
+fi
+[ ! -L /Library/StudyGate ] && [ ! -L /Applications/StudyGate.app ] || exit 1
+if [ -d /Library/StudyGate ];then
+ [ "$(stat -f %u /Library/StudyGate)" = 0 ] || exit 1
+fi

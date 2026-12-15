@@ -10,6 +10,7 @@ if [[ "$target" -lt 501 || " $(id -Gn "$account") " == *" admin "* ]]; then
  exit 1
 fi
 w="$(mktemp -d)"
+trap 'rm -rf "$w"' EXIT
 root="$w/root"
 lib="$root/Library/StudyGate"
 app="$root/Applications/StudyGate.app"
@@ -20,29 +21,35 @@ go build -trimpath -o "$lib/gate" .
 render() {
  sed -e "s/__ACCOUNT__/$account/g" -e "s/__UID__/$target/g" "$1" > "$2"
 }
-render menu.swift "$w/menu.swift"
-swiftc -module-cache-path "${SWIFT_CACHE:-$w/cache}" "$w/menu.swift" -o "$app/Contents/MacOS/StudyGate"
+render menu.swift "$w/main.swift"
+mkdir -p "$app/Contents/Resources"
+cp domains.json "$app/Contents/Resources/"
+bash icon.sh "$app/Contents/Resources/StudyGate.icns"
+swiftc -module-cache-path "${SWIFT_CACHE:-$w/cache}" Proxy.swift -o "$lib/proxyctl"
+"$lib/proxyctl" test
+swiftc -module-cache-path "${SWIFT_CACHE:-$w/cache}" "$w/main.swift" Sites.swift -o "$app/Contents/MacOS/StudyGate"
 render firewall "$lib/firewall"
 render rules "$lib/rules"
 /sbin/pfctl -n -a com.apple/000.StudyGate -f "$lib/rules"
 chmod 755 "$lib/firewall"
 render preinstall "$w/scripts/preinstall"
-cp postinstall "$w/scripts/"
+render postinstall "$w/scripts/postinstall"
 chmod 755 "$w/scripts/"*
 python3 - "$root" <<'PY'
 import plistlib,sys,pathlib
 root=pathlib.Path(sys.argv[1])
 def write(p,d):
  (root/p).write_bytes(plistlib.dumps(d))
-write('Applications/StudyGate.app/Contents/Info.plist',dict(CFBundleName='StudyGate',CFBundleIdentifier='local.studygate.menu',CFBundleExecutable='StudyGate',CFBundleVersion='1',CFBundleShortVersionString='1.0',CFBundlePackageType='APPL',LSUIElement=True))
-for name,args in [('proxy',['/Library/StudyGate/gate','serve']),('firewall',['/Library/StudyGate/firewall','boot'])]:
+write('Applications/StudyGate.app/Contents/Info.plist',dict(CFBundleName='StudyGate',CFBundleIdentifier='local.studygate.menu',CFBundleExecutable='StudyGate',CFBundleIconFile='StudyGate.icns',CFBundleVersion='8',CFBundleShortVersionString='8.0',CFBundlePackageType='APPL',LSUIElement=True))
+for name,args in [('proxy',['/Library/StudyGate/gate','serve']),('firewall',['/Library/StudyGate/firewall','tick'])]:
  label='local.studygate.'+name
  d=dict(Label=label,ProgramArguments=args,RunAtLoad=True)
  if name=='proxy':d.update(UserName='_www',KeepAlive=True,ThrottleInterval=10)
+ else:d.update(StartInterval=5,ThrottleInterval=3)
  write('Library/LaunchDaemons/'+label+'.plist',d)
 PY
 codesign --force -s - "$app"
 codesign --verify --strict "$app"
 pkgbuild --analyze --root "$root" "$w/component.plist"
-pkgbuild --root "$root" --ownership recommended --component-plist "$w/component.plist" --identifier local.studygate.mac --install-location / --scripts "$w/scripts" --version 1 "$out/StudyGate.pkg"
-pkgutil --payload-files "$out/StudyGate.pkg"
+pkgbuild --root "$root" --ownership recommended --component-plist "$w/component.plist" --identifier local.studygate.mac --install-location / --scripts "$w/scripts" --version 8 "$out/StudyGate-8.pkg"
+pkgutil --payload-files "$out/StudyGate-8.pkg"

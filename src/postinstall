@@ -1,5 +1,13 @@
 #!/bin/sh
 set -eu
-/bin/launchctl bootstrap system /Library/LaunchDaemons/local.studygate.proxy.plist
-/bin/launchctl bootstrap system /Library/LaunchDaemons/local.studygate.firewall.plist
-exit 0
+cd /Library/StudyGate
+[ ! -L requests ] || exit 1
+if [ ! -d requests ];then /bin/mkdir -m 700 requests;fi
+/usr/sbin/chown __UID__:staff requests
+/bin/chmod 700 requests
+if [ -f enabled ] && [ -f /var/run/studygate.active ];then /usr/bin/touch resume;fi
+for job in proxy firewall; do
+ label="local.studygate.$job"
+ /bin/launchctl bootout "system/$label" 2>/dev/null || true
+ /bin/launchctl bootstrap system "/Library/LaunchDaemons/$label.plist"
+done
