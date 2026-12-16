@@ -46,6 +46,40 @@ Choose **Temporary access**, select a group or enter one hostname, then request 
 
 A one-site grant is exact. For example, approving `docs.example.org` leaves `forum.example.org` locked unless another rule allows it. Removing a saved rule can still leave a broader parent rule in effect.
 
+### Optional Spotify access
+
+After installing StudyGate, run the following from the repository root and approve the macOS prompt.
+
+```sh
+bash Allow-Spotify.command
+```
+
+The [helper](Allow-Spotify.command) adds five domains to **Always allowed** for all apps, including browsers. It moves any existing rules for these domains out of their timer groups.
+
+- `spotify.com`
+- `scdn.co`
+- `spotifycdn.com`
+- `spotifycdn.net`
+- `spotify.net`
+
+These rules include subdomains unless a more specific rule overrides them. They persist across restarts. To undo the change, remove the new entries in **Websites** and restore any previous timer groups.
+
+The helper verifies saved rules only. Browser sign-in can succeed while the desktop client reports `auth:1`. StudyGate still restricts direct connections and only proxies HTTPS on port 443. Quitting the menu leaves those restrictions active.
+
+### Optional Outlook access
+
+For a school or work Microsoft 365 mailbox, run `bash Allow-Outlook.command` and approve the macOS prompt. Quit and reopen Outlook after verification.
+
+The [host list](Allow-Outlook.command) covers Outlook on the web, Exchange discovery, authentication, Microsoft Graph and shared Office assets. These exceptions apply to **all apps** and include subdomains. Other Microsoft apps may also use these services. Existing timer rules for listed hosts become permanent. To reverse this, use **Websites** to remove new entries or restore their previous groups.
+
+This is a limited selection from [Microsoft’s endpoint list](https://learn.microsoft.com/en-us/microsoft-365/networking/urls-and-ip-address-ranges?view=o365-worldwide). Your organization may require additional sign-in or attachment hosts. The helper checks saved rules without accessing your mailbox.
+
+### Optional Webex access for Polimi
+
+Run `bash Allow-Webex.command` and approve the macOS prompt. Reopen your meeting link from the university portal. The [helper](Allow-Webex.command) allows shared Webex services, file hosting and Cisco sign-in across apps. These domains also serve other institutions. Remove entries in **Websites** to undo the change, restoring any previous timer groups.
+
+Test audio, video and screen sharing before class. The helper leaves firewall rules unchanged. [Cisco’s network requirements](https://help.webex.com/article/WBX000028782) include media traffic that a hostname-only HTTPS proxy may block.
+
 ## How it works
 
 | Component | Responsibility |
